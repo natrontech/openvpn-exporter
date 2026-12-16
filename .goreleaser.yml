@@ -4,6 +4,8 @@ project_name: openvpn-exporter
 before:
   hooks:
     - go mod tidy
+    # only used for the source archive, see "source" below
+    - go mod vendor
 
 builds:
   - id: openvpn-exporter
@@ -20,6 +22,8 @@ builds:
       - windows
       - darwin
     flags:
+      # ignore the vendor directory: builds from it lack the dependency hashes in the build info
+      - -mod=readonly
       - -trimpath
       - -tags="netgo"
     ldflags:
@@ -37,6 +41,14 @@ archives:
     format_overrides:
     - goos: windows
       formats: [zip]
+
+# create source archive with vendored dependencies (for builds without network access)
+source:
+  enabled: true
+  name_template: '{{ .ProjectName }}_v{{ .Version }}_source'
+  prefix_template: '{{ .ProjectName }}-{{ .Version }}/'
+  files:
+    - vendor
 
 # create sboms for the archives
 sboms:

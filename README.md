@@ -55,6 +55,12 @@ You can use the following flags to configure the exporter. All flags can also be
 
 ## Release
 
-Each release of the application includes Go-binary archives, checksums file, SBOMs and container images. 
+Each release of the application includes Go-binary archives, a source archive, checksums file, SBOMs and container images.
+
+The source archive (`openvpn-exporter_<version>_source.tar.gz`) contains the vendored Go dependencies, so the exporter can be built without network access, e.g. by Linux distributions:
+
+```bash
+CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.Version=<version>" -o openvpn-exporter .
+```
 
 The release workflow creates provenance for its builds using the [SLSA standard](https://slsa.dev), which conforms to the [Level 3 specification](https://slsa.dev/spec/v1.2/build-track-basics#build-l3). Each artifact can be verified using the `slsa-verifier` or `cosign` tool (see [Release verification](SECURITY.md#release-verification)).
