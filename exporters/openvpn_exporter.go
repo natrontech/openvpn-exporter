@@ -7,6 +7,7 @@ import (
 	"io"
 	"log"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -17,12 +18,20 @@ import (
 type OpenvpnServerHeader struct {
 	LabelColumns []string
 	Metrics      []OpenvpnServerHeaderField
+	InfoMetrics  []OpenvpnServerHeaderInfoField
 }
 
 type OpenvpnServerHeaderField struct {
 	Column    string
 	Desc      *prometheus.Desc
 	ValueType prometheus.ValueType
+}
+
+// OpenvpnServerHeaderInfoField describes a column with a text value. It is
+// exported as an additional label of a metric with the constant value 1.
+type OpenvpnServerHeaderInfoField struct {
+	Column string
+	Desc   *prometheus.Desc
 }
 
 type OpenVPNExporter struct {
@@ -127,6 +136,24 @@ func NewOpenVPNExporter(statusPaths []string, ignoreIndividuals bool) (*OpenVPNE
 						serverHeaderClientLabels, nil),
 					ValueType: prometheus.CounterValue,
 				},
+				{
+					Column: "Connected Since (time_t)",
+					Desc: prometheus.NewDesc(
+						prometheus.BuildFQName("openvpn", "server", "client_connected_since_seconds"),
+						"UNIX timestamp at which the client connected to the VPN server.",
+						serverHeaderClientLabels, nil),
+					ValueType: prometheus.GaugeValue,
+				},
+			},
+			InfoMetrics: []OpenvpnServerHeaderInfoField{
+				{
+					// Only available since OpenVPN 2.5.
+					Column: "Data Channel Cipher",
+					Desc: prometheus.NewDesc(
+						prometheus.BuildFQName("openvpn", "server", "client_info"),
+						"Information about a connected client, the value is always 1.",
+						append(slices.Clone(serverHeaderClientLabels), "data_channel_cipher"), nil),
+				},
 			},
 		},
 		"ROUTING_TABLE": {
@@ -185,7 +212,20 @@ func (e *OpenVPNExporter) collectServerStatusFromReader(statusPath string, file 
 	// counter of connected client
 	numberConnectedClient := 0
 
-	recordedMetrics := map[OpenvpnServerHeaderField][]string{}
+	// Label values already exported per metric. Exporting the same
+	// combination twice would make the whole scrape fail.
+	recordedMetrics := map[*prometheus.Desc]map[string]struct{}{}
+	isNew := func(desc *prometheus.Desc, labels []string) bool {
+		key := strings.Join(labels, "\x00")
+		if _, ok := recordedMetrics[desc][key]; ok {
+			return false
+		}
+		if recordedMetrics[desc] == nil {
+			recordedMetrics[desc] = map[string]struct{}{}
+		}
+		recordedMetrics[desc][key] = struct{}{}
+		return true
+	}
 
 	for scanner.Scan() {
 		fields := strings.Split(scanner.Text(), separator)
@@ -240,7 +280,7 @@ func (e *OpenVPNExporter) collectServerStatusFromReader(statusPath string, file 
 			// Export relevant columns as individual metrics.
 			for _, metric := range header.Metrics {
 				if columnValue, ok := columnValues[metric.Column]; ok {
-					if l := recordedMetrics[metric]; !subslice(labels, l) {
+					if isNew(metric.Desc, labels) {
 						value, err := strconv.ParseFloat(columnValue, 64)
 						if err != nil {
 							return err
@@ -250,10 +290,25 @@ func (e *OpenVPNExporter) collectServerStatusFromReader(statusPath string, file 
 							metric.ValueType,
 							value,
 							labels...)
-						recordedMetrics[metric] = append(recordedMetrics[metric], labels...)
 					} else {
 						log.Printf("Metric entry with same labels: %s, %s", metric.Column, labels)
 					}
+				}
+			}
+
+			// Export text columns as info metrics.
+			for _, info := range header.InfoMetrics {
+				columnValue := columnValues[info.Column]
+				if columnValue == "" {
+					continue
+				}
+				infoLabels := append(slices.Clone(labels), columnValue)
+				if isNew(info.Desc, infoLabels) {
+					ch <- prometheus.MustNewConstMetric(
+						info.Desc,
+						prometheus.GaugeValue,
+						1.0,
+						infoLabels...)
 				}
 			}
 		} else {
@@ -267,29 +322,6 @@ func (e *OpenVPNExporter) collectServerStatusFromReader(statusPath string, file 
 		float64(numberConnectedClient),
 		statusPath)
 	return scanner.Err()
-}
-
-// Does slice contain string
-func contains(s []string, e string) bool {
-	for _, a := range s {
-		if a == e {
-			return true
-		}
-	}
-	return false
-}
-
-// Is a sub-slice of slice
-func subslice(sub []string, main []string) bool {
-	if len(sub) > len(main) {
-		return false
-	}
-	for _, s := range sub {
-		if !contains(main, s) {
-			return false
-		}
-	}
-	return true
 }
 
 // Converts OpenVPN client status information into Prometheus metrics.

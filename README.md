@@ -26,6 +26,8 @@ This project is based on the [OpenVPN Exporter](https://github.com/kumina/openvp
 | openvpn_server_connected_clients                 | Number Of Connected Clients                                            | `status_path`                                                                                 |
 | openvpn_server_client_received_bytes_total       | Amount of data received over a connection on the VPN server, in bytes. | `status_path`, `common_name`, `connection_time` `real_address`, `virtual_address`, `username` |
 | openvpn_server_client_sent_bytes_total           | Amount of data sent over a connection on the VPN server, in bytes.     | `status_path`, `common_name`, `connection_time` `real_address`, `virtual_address`, `username` |
+| openvpn_server_client_connected_since_seconds    | UNIX timestamp at which the client connected to the VPN server.        | `status_path`, `common_name`, `connection_time` `real_address`, `virtual_address`, `username` |
+| openvpn_server_client_info                       | Data channel cipher of a client, always 1 (OpenVPN 2.5 or newer).      | Same as above and `data_channel_cipher`                                                       |
 | openvpn_server_route_last_reference_time_seconds | Time at which a route was last referenced, in seconds.                 | `status_path`, `common_name`, `real_address` `virtual_address`                                |
 | openvpn_client_tun_tap_read_bytes_total          | Total amount of TUN/TAP traffic read, in bytes.                        | `status_path`                                                                                 |
 | openvpn_client_tun_tap_write_bytes_total         | Total amount of TUN/TAP traffic written, in bytes.                     | `status_path`                                                                                 |
@@ -36,6 +38,19 @@ This project is based on the [OpenVPN Exporter](https://github.com/kumina/openvp
 | openvpn_client_post_compress_bytes_total         | Total amount of data after compression, in bytes.                      | `status_path`                                                                                 |
 | openvpn_client_pre_decompress_bytes_total        | Total amount of data before decompression, in bytes.                   | `status_path`                                                                                 |
 | openvpn_client_post_decompress_bytes_total       | Total amount of data after decompression, in bytes.                    | `status_path`                                                                                 |
+
+### Example queries
+
+```promql
+# connection duration per client, in seconds
+time() - openvpn_server_client_connected_since_seconds
+
+# connected clients per data channel cipher
+count by (data_channel_cipher) (openvpn_server_client_info)
+
+# highest number of connected clients in the last 30 days
+max_over_time(openvpn_server_connected_clients[30d])
+```
 
 ## Flags / Environment Variables
 
